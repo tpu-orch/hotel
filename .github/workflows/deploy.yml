@@ -33,14 +33,16 @@ jobs:
       - name: Copy application to server
         run: |
           ssh "$SSH_USER@$SSH_HOST" "mkdir -p $APP_DIR"
-          rsync -az --info=progress2\
+
+          tar \
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='/.env' \
             --exclude='venv/' \
             --exclude='__pycache__/' \
             --exclude='.pytest_cache/' \
-            ./ "$SSH_USER@$SSH_HOST:$APP_DIR/"
+            -czf - . \
+          | ssh "$SSH_USER@$SSH_HOST" "tar -xzf - -C $APP_DIR"
 
       - name: Build and start application
         run: |
