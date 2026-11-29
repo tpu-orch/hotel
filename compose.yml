@@ -34,7 +34,7 @@ services:
     image: hotelservices
     container_name: hotel
     ports:
-      - "${HOTEL_PORT:-8000}:8000"
+      - "${HOTEL_PORT:-4000}:8000"
     environment:
       db_url: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     networks:
