@@ -33,7 +33,7 @@ jobs:
       - name: Copy application to server
         run: |
           ssh "$SSH_USER@$SSH_HOST" "mkdir -p $APP_DIR"
-          rsync -az \
+          rsync -az --info=progress2\
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='/.env' \
