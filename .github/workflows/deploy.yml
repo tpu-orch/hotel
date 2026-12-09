@@ -10,7 +10,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yaml
+
   deploy:
+    needs: checks
     runs-on: ubuntu-latest
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -30,14 +35,27 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
+      - name: Check server configuration
+        run: |
+          ssh "$SSH_USER@$SSH_HOST" "cd $APP_DIR && sh -s" <<'REMOTE'
+          set -eu
+          if [ ! -f .env ]; then
+            echo 'Create .env on the server first (copy .env.example)' >&2
+            exit 1
+          fi
+          settings=$(printf 'services: {}\n' | docker compose --env-file .env -f - config --environment)
+          broker=$(printf '%s\n' "$settings" | sed -n 's/^KAFKA_BOOTSTRAP_SERVERS=//p')
+          case "$broker" in
+            ''|localhost|localhost:*|127.*|\[::1\]*) echo 'Set KAFKA_BOOTSTRAP_SERVERS to the shared broker in .env' >&2; exit 1 ;;
+          esac
+          REMOTE
+
       - name: Copy application to server
         run: |
-          ssh "$SSH_USER@$SSH_HOST" "mkdir -p $APP_DIR"
-
           tar \
             --exclude='.git/' \
             --exclude='.github/' \
-            --exclude='/.env' \
+            --exclude='./.env' \
             --exclude='venv/' \
             --exclude='__pycache__/' \
             --exclude='.pytest_cache/' \
@@ -46,7 +64,4 @@ jobs:
 
       - name: Build and start application
         run: |
-          ssh "$SSH_USER@$SSH_HOST" "set -eu; cd $APP_DIR; \
-            if [ ! -f .env ]; then echo 'Create .env on the server first (copy .env.example)'; exit 1; fi; \
-            docker compose up -d --build --wait; \
-            docker compose exec -T HotelServices alembic upgrade head"
+          ssh "$SSH_USER@$SSH_HOST" "cd $APP_DIR && docker compose up -d --build --wait --wait-timeout 180 HotelServices"

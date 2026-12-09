@@ -1,6 +1,5 @@
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, Path, Query
+from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db_helper import db_helper
@@ -47,8 +46,8 @@ async def search_hotels(
 )
 async def search_available_rooms(
     hotelId: int = Path(..., ge=1, description="Идентификатор отеля."),
-    arrivalDate: datetime = Query(..., description="Дата и время заезда в формате ISO 8601."),
-    departureDate: datetime = Query(..., description="Дата и время выезда в формате ISO 8601."),
+    arrivalDate: AwareDatetime = Query(..., description="Дата и время заезда с часовым поясом."),
+    departureDate: AwareDatetime = Query(..., description="Дата и время выезда с часовым поясом."),
     guestsCount: int = Query(..., ge=1, description="Минимальная вместимость номера."),
     session: AsyncSession = Depends(db_helper.get_db),
 ):

@@ -1,23 +1,24 @@
-from datetime import datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, Field
 
 from .reservationStatus import ReservationStatus
 
 
-class RoomBookingCommand(BaseModel):
-    model_config = ConfigDict(extra="allow") 
+Id = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
 
-    compositeBookingId: int
-    roomId: int
-    arrivalDate: datetime
-    departureDate: datetime
+
+class RoomBookingCommand(BaseModel):
+    compositeBookingId: Id
+    roomId: Id
+    arrivalDate: AwareDatetime
+    departureDate: AwareDatetime
 
 
 class ReservationStatusChangedPayload(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    compositeBookingId: int
-    bookingId: int
-    roomId: int
+    compositeBookingId: Id
+    bookingId: Id | None = None
+    roomId: Id
     reservationStatus: ReservationStatus
+    operation: Literal["reserve", "cancel"]
+    rejectionReason: str | None = None

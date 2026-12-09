@@ -38,13 +38,14 @@ def test_room_price_cannot_be_negative():
         Room(id=1, hotelId=1, pricePerNight=-1, roomNumber="101", guestsCount=2)
 
 
-def test_reservation_status_has_five_values_from_spec():
+def test_reservation_status_matches_spec():
     assert {s.value for s in ReservationStatus} == {
         "AVAILABLE",
         "RESERVATION_PENDING",
         "RESERVED",
         "CANCELLATION_PENDING",
         "CANCELLED",
+        "REJECTED",
     }
 
 
