@@ -7,7 +7,8 @@ class Settings(BaseSettings):
     
     DB_URL: str
     DB_SECRET_KEY: str
-    KAFKA_BOOTSTRAP_SERVERS: str
+    KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
+    KAFKA_ENABLED: bool = True
     ECHO: bool
 
 

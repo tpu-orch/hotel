@@ -2,7 +2,10 @@ name: CI
 
 on:
   push:
+    branches: [dev]
+  pull_request:
     branches: [dev, main]
+  workflow_call:
 
 jobs:
   unit-tests:
@@ -24,7 +27,12 @@ jobs:
           pip install pytest httpx
         
       - name: Run tests
-        run: pytest -v 
+        env:
+          DB_URL: postgresql+asyncpg://hotel:hotel@localhost/hotel
+          DB_SECRET_KEY: ci-test
+          ECHO: "false"
+          KAFKA_ENABLED: "false"
+        run: pytest -v
 
   docker-build:
     runs-on: ubuntu-latest
