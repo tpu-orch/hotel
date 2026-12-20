@@ -1,7 +1,9 @@
+import argparse
 import asyncio
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
 
 from app.core.db_helper import db_helper
 from app.core.models.bookings import Booking
@@ -25,6 +27,18 @@ ROOMS = [
     ("101", 2, 4500),
     ("102", 3, 6500),
     ("201", 4, 12000),
+]
+
+JANUARY_HOTELS = [
+    ("Central Station Hotel", 3, 0.006, -0.010, 1, 3200),
+    ("Old Town Boutique", 4, -0.005, -0.012, 2, 5500),
+    ("Parkside Apartments", 4, 0.014, 0.016, 4, 6100),
+    ("Riverside Inn", 3, -0.012, 0.006, 2, 3700),
+    ("City Garden Hotel", 4, 0.009, -0.006, 3, 4750),
+    ("Business Plaza", 4, -0.016, -0.010, 1, 5100),
+    ("Skyline Suites", 5, 0.021, 0.023, 4, 9800),
+    ("Family Residence", 4, -0.023, 0.014, 6, 7500),
+    ("Market Square Hotel", 3, 0.003, 0.005, 2, 3500),
 ]
 
 
@@ -95,10 +109,41 @@ async def seed_bookings(session) -> None:
     print(f"Броней: {len(BOOKINGS)}")
 
 
-async def seed() -> None:
+async def seed_january_inventory(session) -> None:
+    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('january_hotel_inventory_2027'))"))
+    names = {f"{city} {name}" for _, city, *_ in HOTELS for name, *_ in JANUARY_HOTELS}
+    existing = await session.scalars(select(Hotel).where(Hotel.name.in_(names)).order_by(Hotel.id.desc()))
+    hotels = {(hotel.city, hotel.name): hotel for hotel in existing}
+    room_specs = []
+    for _, city, _, lat, lon in HOTELS:
+        for name, stars, lat_offset, lon_offset, capacity, price in JANUARY_HOTELS:
+            full_name = f"{city} {name}"
+            hotel = hotels.get((city, full_name))
+            if hotel is None:
+                hotel = Hotel(
+                    name=full_name, city=city, stars=stars,
+                    latitude=lat + lat_offset, longitude=lon + lon_offset,
+                )
+                session.add(hotel)
+            for number, guests, surcharge in (("101", 1, 0), ("102", 2, 900), ("201", capacity, 2400)):
+                room_specs.append((hotel, number, guests, price + surcharge))
+
+    await session.flush()
+    rooms = [
+        {"hotelId": hotel.id, "roomNumber": number, "guestsCount": guests, "pricePerNight": price}
+        for hotel, number, guests, price in room_specs
+    ]
+    await session.execute(insert(Room).values(rooms).on_conflict_do_nothing(constraint="uq_rooms_hotel_number"))
+    print(f"January inventory verified: {len(names)} hotels, {len(rooms)} rooms.")
+
+
+async def seed(*, january: bool = False) -> None:
     async with db_helper.AsyncSession() as session:
-        await seed_hotels_and_rooms(session)
-        await seed_bookings(session)
+        if january:
+            await seed_january_inventory(session)
+        else:
+            await seed_hotels_and_rooms(session)
+            await seed_bookings(session)
         await session.commit()
 
     await db_helper.engine.dispose()
@@ -106,4 +151,7 @@ async def seed() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(seed())
+    parser = argparse.ArgumentParser(description="Load demo hotel inventory")
+    parser.add_argument("--january", action="store_true", help="Add hotel options for the January 2027 demo")
+    args = parser.parse_args()
+    asyncio.run(seed(january=args.january))
