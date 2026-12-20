@@ -1,12 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import Date, DateTime, column, func, select, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models.bookings import Booking
 from app.core.models.hotels import Hotel
 from app.core.models.rooms import Room
-from schemas.reservationStatus import ReservationStatus
 from app.core.rules import ACTIVE_STATUSES
 
 
@@ -28,29 +27,44 @@ async def search_hotels(session: AsyncSession, city: str) -> list[Hotel]:
 
 
 
-async def search_available_rooms(
-    session: AsyncSession,
-    hotel_id: int,
-    arrival: datetime,
-    departure: datetime,
-    guests: int,
-) -> list[Room]:
+def available_rooms(hotel_id, arrival, departure, guests):
     overlapping = select(Booking.bookingId).where(
         Booking.roomId == Room.id,
         Booking.reservationStatus.in_(ACTIVE_STATUSES),
         Booking.arrivalDate < departure,
         Booking.departureDate > arrival,
+    ).correlate_except(Booking)
+    return select(Room).where(
+        Room.hotelId == hotel_id,
+        Room.guestsCount >= guests,
+        ~overlapping.exists(),
     )
-    stmt = (
-        select(Room)
-        .where(
-            Room.hotelId == hotel_id,
-            Room.guestsCount >= guests,
-            ~overlapping.exists(),
-        )
-        .order_by(Room.pricePerNight)
-    )
+
+
+async def search_available_rooms(
+    session: AsyncSession, hotel_id: int, arrival: datetime, departure: datetime, guests: int,
+) -> list[Room]:
+    stmt = available_rooms(hotel_id, arrival, departure, guests).order_by(Room.pricePerNight)
     return list(await session.scalars(stmt))
+
+
+async def search_available_dates(
+    session: AsyncSession, hotel_id: int, windows: list[tuple[date, datetime, datetime]], guests: int,
+) -> list[date]:
+    if not windows:
+        return []
+    periods = values(
+        column("day", Date),
+        column("arrival", DateTime(timezone=True)),
+        column("departure", DateTime(timezone=True)),
+        name="periods",
+    ).data(windows).cte()
+    room_exists = available_rooms(
+        hotel_id, periods.c.arrival, periods.c.departure, guests,
+    ).correlate(periods).exists()
+    return list(await session.scalars(
+        select(periods.c.day).where(room_exists).order_by(periods.c.day)
+    ))
 
 
 

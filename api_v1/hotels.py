@@ -1,3 +1,6 @@
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from fastapi import APIRouter, Depends, Path, Query
 from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +14,39 @@ from schemas.room import Room
 from . import crud
 
 router = APIRouter(prefix="/hotels", tags=["Отели"])
+
+
+@router.get("/{hotelId}/availability", response_model=list[date])
+async def hotel_availability(
+    startDate: date,
+    endDate: date,
+    hotelId: int = Path(..., ge=1),
+    guestsCount: int = Query(1, ge=1),
+    timezoneName: str = Query("UTC", max_length=100),
+    arrivalDate: date | None = None,
+    session: AsyncSession = Depends(db_helper.get_db),
+):
+    """Return possible arrivals, or departures for a fixed arrival. End date is exclusive."""
+    days = (endDate - startDate).days
+    if days < 1 or days > 31:
+        raise ApiError(400, "INVALID_PARAMETER", "Укажите диапазон от 1 до 31 дня.")
+    try:
+        zone = ZoneInfo(timezoneName)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ApiError(400, "INVALID_PARAMETER", "Неизвестный часовой пояс.") from None
+    if await crud.get_hotel(session, hotelId) is None:
+        raise ApiError(404, "HOTEL_NOT_FOUND", "Отель с указанным ID не найден.")
+
+    windows = []
+    for offset in range(days):
+        day = startDate + timedelta(days=offset)
+        if arrivalDate is not None and day <= arrivalDate:
+            continue
+        arrival = datetime.combine(arrivalDate or day, time(14), zone)
+        departure_day = day if arrivalDate else day + timedelta(days=1)
+        departure = datetime.combine(departure_day, time(12), zone)
+        windows.append((day, arrival, departure))
+    return await crud.search_available_dates(session, hotelId, windows, guestsCount)
 
 
 @router.get(
