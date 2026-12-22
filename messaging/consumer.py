@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import random
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from pydantic import ValidationError
@@ -47,6 +48,7 @@ async def consume(producer: EventProducer) -> None:
                         result.rejectionReason = "Room is unavailable for these dates"
             except booking_service.BookingRejected as exc:
                 result.rejectionReason = str(exc)
+            await asyncio.sleep(random.uniform(1, 3))
             await producer.send_status(result)
             await consumer.commit(offset)
 
